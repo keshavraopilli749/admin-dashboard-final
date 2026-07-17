@@ -1,4 +1,8 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
+import AdminCalendarPage from "./AdminCalendarPage";
+import AdminDocumentsPage from "./AdminDocumentsPage";
+import AdminNotificationsPage from "./AdminNotificationsPage";
+import AdminSettingsPage from "./AdminSettingsPage";
 
 // ─── Shared localStorage key for news (read by Employee Dashboard too) ───
 const ADMIN_NEWS_KEY = "crm_admin_news_v1";
@@ -783,6 +787,310 @@ const SettingsPage = ({ profile, onSaveSettings }) => {
 };
 
 // ----------------------------------------------------
+// ADMIN TASKS PAGE (Admin Tasks Management)
+// ----------------------------------------------------
+const AdminTasksPage = ({ adminName }) => {
+  const [tasks, setTasks] = useState(() => {
+    try { return JSON.parse(localStorage.getItem("crm_admin_tasks_v1") || "[]"); }
+    catch { return []; }
+  });
+
+  const [activeCategory, setActiveCategory] = useState("All Tasks");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [priorityFilter, setPriorityFilter] = useState("All");
+  const [statusFilter, setStatusFilter] = useState("All");
+
+  const [showAddModal, setShowAddModal] = useState(false);
+  const [selectedTask, setSelectedTask] = useState(null);
+
+  const getEmptyForm = () => ({
+    title: "", description: "", priority: "Medium", dueDate: "",
+    assignedTo: "", status: "Pending"
+  });
+
+  const [taskForm, setTaskForm] = useState(getEmptyForm());
+
+  const persist = (items) => {
+    setTasks(items);
+    localStorage.setItem("crm_admin_tasks_v1", JSON.stringify(items));
+    window.dispatchEvent(new Event("crm_tasks_updated"));
+  };
+
+  React.useEffect(() => {
+    const onTasksUpdate = () => {
+      try { setTasks(JSON.parse(localStorage.getItem("crm_admin_tasks_v1") || "[]")); }
+      catch(e) {}
+    };
+    window.addEventListener("crm_tasks_updated", onTasksUpdate);
+    return () => window.removeEventListener("crm_tasks_updated", onTasksUpdate);
+  }, []);
+
+  const handleSubmit = (e) => {
+    e.preventDefault();
+    if (!taskForm.title.trim()) return;
+    
+    if (selectedTask) {
+      // Edit
+      const updated = { ...taskForm, id: selectedTask.id, createdAt: selectedTask.createdAt };
+      persist(tasks.map(t => t.id === updated.id ? updated : t));
+    } else {
+      // Create
+      const newTask = {
+        ...taskForm,
+        id: Date.now(),
+        createdAt: new Date().toISOString()
+      };
+      persist([newTask, ...tasks]);
+    }
+    setTaskForm(getEmptyForm());
+    setSelectedTask(null);
+    setShowAddModal(false);
+  };
+
+  const handleDelete = (id) => {
+    if(window.confirm("Are you sure you want to delete this task?")) {
+      persist(tasks.filter(t => t.id !== id));
+    }
+  };
+
+  const handleToggleStatus = (task, e) => {
+    e.stopPropagation();
+    let nextStatus = "Pending";
+    if (task.status === "Pending") nextStatus = "In Progress";
+    else if (task.status === "In Progress") nextStatus = "Completed";
+    
+    persist(tasks.map(t => t.id === task.id ? { ...t, status: nextStatus } : t));
+  };
+
+  const todayStr = new Date().toISOString().split("T")[0];
+  const overdueCount = tasks.filter(t => t.dueDate && t.dueDate < todayStr && t.status !== "Completed").length;
+  const inProgressCount = tasks.filter(t => t.status === "In Progress").length;
+  const pendingCount = tasks.filter(t => t.status === "Pending").length;
+  const completedCount = tasks.filter(t => t.status === "Completed").length;
+  const allTasksCount = tasks.length;
+
+  const getCategoryTasks = () => {
+    switch (activeCategory) {
+      case "Overdue": return tasks.filter(t => t.dueDate && t.dueDate < todayStr && t.status !== "Completed");
+      case "Pending": return tasks.filter(t => t.status === "Pending");
+      case "In Progress": return tasks.filter(t => t.status === "In Progress");
+      case "Completed": return tasks.filter(t => t.status === "Completed");
+      case "All Tasks":
+      default: return tasks;
+    }
+  };
+
+  const finalTasks = getCategoryTasks().filter(t => {
+    const matchesSearch = (t.title || "").toLowerCase().includes(searchQuery.toLowerCase()) ||
+                          (t.assignedTo || "").toLowerCase().includes(searchQuery.toLowerCase());
+    const matchesPriority = priorityFilter === "All" || t.priority === priorityFilter;
+    const matchesStatus = statusFilter === "All" || t.status === statusFilter;
+    return matchesSearch && matchesPriority && matchesStatus;
+  });
+
+  const formatDate = (iso) => {
+    if (!iso) return "No date";
+    if (iso.includes("T")) {
+       return new Date(iso).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
+    }
+    return new Date(iso + "T00:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
+  };
+
+  return (
+    <div className="dashboard-card-flat">
+      <style>{`
+        .tasks-layout-wrapper { display: flex; gap: 24px; align-items: flex-start; margin-top: 16px; }
+        .tasks-left-sidebar { width: 220px; flex-shrink: 0; display: flex; flex-direction: column; gap: 4px; }
+        .tasks-sidebar-item { display: flex; justify-content: space-between; align-items: center; padding: 10px 14px; border-radius: 8px; color: #475569; font-weight: 700; font-size: 13px; background: transparent; border: none; cursor: pointer; width: 100%; text-align: left; transition: all 0.15s ease; }
+        .tasks-sidebar-item:hover { background: var(--crm-hover); color: var(--crm-primary); }
+        .tasks-sidebar-item.active { background: var(--crm-primary); color: #ffffff; }
+        .tasks-sidebar-badge { font-size: 11px; font-weight: 750; padding: 2px 8px; border-radius: 999px; background: #f1f5f9; color: #475569; }
+        .tasks-sidebar-item.active .tasks-sidebar-badge { background: rgba(255, 255, 255, 0.2); color: #ffffff; }
+        .tasks-right-content { flex: 1; display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+        .tasks-toolbar { background: var(--crm-card); border: 1px solid var(--crm-border); border-radius: 12px; padding: 12px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+        .task-row-card { background: var(--crm-card); border: 1px solid var(--crm-border); border-radius: 12px; padding: 16px; display: flex; flex-direction: column; gap: 12px; transition: all 0.15s ease; }
+        .task-row-card:hover { border-color: var(--crm-primary); box-shadow: 0 4px 12px rgba(37, 99, 235, 0.05); }
+        .badge-priority { padding: 4px 10px; border-radius: 6px; font-weight: 700; font-size: 10px; text-transform: uppercase; letter-spacing: 0.5px; }
+        .badge-priority.high { background: #fee2e2; color: #ef4444; }
+        .badge-priority.medium { background: #fef3c7; color: #d97706; }
+        .badge-priority.low { background: #ecfdf5; color: #10b981; }
+        .badge-status { padding: 4px 10px; border-radius: 6px; font-weight: 700; font-size: 10px; text-transform: uppercase; letter-spacing: 0.5px; border: 1px solid #e2e8f0; background: #f8fafc; color: #475569; }
+        .badge-status.pending { background: #fffbeb; color: #b45309; border-color: #fde68a; }
+        .badge-status.inprogress { background: #eff6ff; color: #1d4ed8; border-color: #bfdbfe; }
+        .badge-status.completed { background: #ecfdf5; color: #047857; border-color: #a7f3d0; }
+        @media (max-width: 768px) { .tasks-layout-wrapper { flex-direction: column; } .tasks-left-sidebar { width: 100%; flex-direction: row; flex-wrap: wrap; } .tasks-sidebar-item { width: auto; flex: 1 1 120px; } }
+      `}</style>
+
+      <div className="d-flex align-items-center justify-content-between mb-4 pb-3 border-bottom flex-wrap gap-3">
+        <div>
+          <h3 style={{ fontSize: "20px", fontWeight: "800", color: "var(--crm-dark)", margin: "0 0 4px", textTransform: "uppercase", letterSpacing: "0.04em" }}>
+            Admin Tasks
+          </h3>
+          <p className="text-muted mb-0" style={{ fontSize: "12.5px" }}>
+            Assign and manage tasks for employees across the CRM.
+          </p>
+        </div>
+        <button className="btn-profile-primary" onClick={() => { setTaskForm(getEmptyForm()); setSelectedTask(null); setShowAddModal(true); }}>
+          <i className="bi bi-plus-lg"></i> New Task
+        </button>
+      </div>
+
+      <div className="tasks-layout-wrapper">
+        <div className="tasks-left-sidebar">
+          {[
+            { name: "All Tasks", count: allTasksCount },
+            { name: "Pending", count: pendingCount },
+            { name: "In Progress", count: inProgressCount },
+            { name: "Completed", count: completedCount },
+            { name: "Overdue", count: overdueCount },
+          ].map(cat => (
+            <button 
+              key={cat.name}
+              className={`tasks-sidebar-item ${activeCategory === cat.name ? "active" : ""}`}
+              onClick={() => setActiveCategory(cat.name)}
+            >
+              <span>{cat.name}</span>
+              <span className="tasks-sidebar-badge">{cat.count}</span>
+            </button>
+          ))}
+        </div>
+
+        <div className="tasks-right-content">
+          <div className="tasks-toolbar">
+            <div style={{ flex: 1, minWidth: "200px", position: "relative" }}>
+              <i className="bi bi-search" style={{ position: "absolute", left: "12px", top: "50%", transform: "translateY(-50%)", color: "#94a3b8", fontSize: "13px" }}></i>
+              <input type="text" placeholder="Search tasks or employees..." value={searchQuery} onChange={e => setSearchQuery(e.target.value)} style={{ width: "100%", padding: "8px 12px 8px 34px", border: "1px solid #e2e8f0", borderRadius: "8px", fontSize: "13px", outline: "none" }} />
+            </div>
+            <select value={priorityFilter} onChange={e => setPriorityFilter(e.target.value)} style={{ padding: "8px 12px", border: "1px solid #e2e8f0", borderRadius: "8px", fontSize: "13px", outline: "none", background: "#fff" }}>
+              <option value="All">All Priorities</option>
+              <option value="High">High</option>
+              <option value="Medium">Medium</option>
+              <option value="Low">Low</option>
+            </select>
+            <select value={statusFilter} onChange={e => setStatusFilter(e.target.value)} style={{ padding: "8px 12px", border: "1px solid #e2e8f0", borderRadius: "8px", fontSize: "13px", outline: "none", background: "#fff" }}>
+              <option value="All">All Statuses</option>
+              <option value="Pending">Pending</option>
+              <option value="In Progress">In Progress</option>
+              <option value="Completed">Completed</option>
+            </select>
+          </div>
+
+          {finalTasks.length === 0 ? (
+            <div className="empty-state-card" style={{ textAlign: "center", padding: "60px 20px", border: "1px dashed var(--crm-border)", borderRadius: "16px", background: "var(--crm-card)" }}>
+              <i className="bi bi-clipboard-check text-muted" style={{ fontSize: "48px", marginBottom: "16px", display: "block" }}></i>
+              <h4 style={{ fontSize: "14px", fontWeight: "800", color: "var(--crm-dark)", margin: "0 0 6px" }}>No tasks available.</h4>
+              <p className="text-muted mb-0" style={{ fontSize: "12px" }}>Create a task to assign work to employees.</p>
+            </div>
+          ) : (
+            <div className="d-flex flex-column gap-3">
+              {finalTasks.map(task => (
+                <div key={task.id} className="task-row-card">
+                  <div className="d-flex justify-content-between align-items-start gap-3 flex-wrap">
+                    <div style={{ flex: 1, minWidth: "250px" }}>
+                      <div className="d-flex align-items-center gap-2 mb-2">
+                        <span className={`badge-status ${task.status.toLowerCase().replace(" ", "")}`}>
+                          {task.status}
+                        </span>
+                        <span className={`badge-priority ${task.priority.toLowerCase()}`}>
+                          {task.priority} Priority
+                        </span>
+                      </div>
+                      <h4 style={{ fontSize: "15px", fontWeight: "800", color: "var(--crm-dark)", margin: "0 0 6px" }}>{task.title}</h4>
+                      {task.description && (
+                        <p style={{ fontSize: "13px", color: "#475569", margin: "0 0 12px", lineHeight: "1.5", whiteSpace: "pre-line" }}>{task.description}</p>
+                      )}
+                      
+                      <div className="d-flex align-items-center gap-4 flex-wrap" style={{ fontSize: "12px", color: "#64748b", fontWeight: "600" }}>
+                        <div className="d-flex align-items-center gap-2">
+                          <i className="bi bi-person-circle text-muted" style={{ fontSize: "14px" }}></i>
+                          <span style={{ color: "var(--crm-primary)" }}>{task.assignedTo || "Unassigned"}</span>
+                        </div>
+                        <div className="d-flex align-items-center gap-2">
+                          <i className="bi bi-calendar-event text-muted" style={{ fontSize: "14px" }}></i>
+                          <span>Due: {formatDate(task.dueDate)}</span>
+                        </div>
+                        <div className="d-flex align-items-center gap-2">
+                          <i className="bi bi-clock-history text-muted" style={{ fontSize: "14px" }}></i>
+                          <span>Created: {formatDate(task.createdAt)}</span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="d-flex gap-2 align-items-center">
+                      <button title="Change Status" onClick={(e) => handleToggleStatus(task, e)} style={{ padding: "6px 12px", background: "#f8fafc", color: "#475569", border: "1px solid #e2e8f0", borderRadius: "6px", fontSize: "12px", fontWeight: "700", cursor: "pointer", whiteSpace: "nowrap" }}>
+                         <i className="bi bi-arrow-repeat"></i> Update Status
+                      </button>
+                      <button title="Edit" onClick={() => { setTaskForm(task); setSelectedTask(task); setShowAddModal(true); }} style={{ padding: "6px 12px", background: "#eff6ff", color: "#2563eb", border: "1px solid #bfdbfe", borderRadius: "6px", fontSize: "12px", fontWeight: "700", cursor: "pointer", whiteSpace: "nowrap" }}>
+                         <i className="bi bi-pencil"></i> Edit
+                      </button>
+                      <button title="Delete" onClick={() => handleDelete(task.id)} style={{ padding: "6px 12px", background: "#fef2f2", color: "#ef4444", border: "1px solid #fecaca", borderRadius: "6px", fontSize: "12px", fontWeight: "700", cursor: "pointer", whiteSpace: "nowrap" }}>
+                         <i className="bi bi-trash3"></i> Delete
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* MODAL: Create / Edit Task */}
+      {showAddModal && (
+        <div style={{ position: "fixed", inset: 0, background: "rgba(15,23,42,0.45)", zIndex: 1200, display: "flex", alignItems: "center", justifyContent: "center" }}>
+          <div className="dashboard-card-flat" style={{ width: "540px", maxWidth: "95%", maxHeight: "90vh", overflowY: "auto" }}>
+            <div className="card-flat-title-bar">
+              <h3><i className={`bi ${selectedTask ? "bi-pencil-square" : "bi-plus-circle"}`}></i> {selectedTask ? "Edit Task" : "Create New Task"}</h3>
+              <button type="button" onClick={() => setShowAddModal(false)} style={{ border: "none", background: "transparent", cursor: "pointer", fontSize: "16px", color: "#64748b" }}><i className="bi bi-x-lg"></i></button>
+            </div>
+            <form onSubmit={handleSubmit}>
+              <div className="row g-3">
+                <div className="col-12 modal-form-group">
+                  <label>Task Title</label>
+                  <input type="text" placeholder="Enter task title..." value={taskForm.title} onChange={(e) => setTaskForm({ ...taskForm, title: e.target.value })} required />
+                </div>
+                <div className="col-12 modal-form-group">
+                  <label>Description</label>
+                  <textarea rows={3} placeholder="Task details and instructions..." value={taskForm.description} onChange={(e) => setTaskForm({ ...taskForm, description: e.target.value })}></textarea>
+                </div>
+                <div className="col-md-6 modal-form-group">
+                  <label>Assign To (Employee Name)</label>
+                  <input type="text" placeholder="e.g. John Doe" value={taskForm.assignedTo} onChange={(e) => setTaskForm({ ...taskForm, assignedTo: e.target.value })} required />
+                </div>
+                <div className="col-md-6 modal-form-group">
+                  <label>Due Date</label>
+                  <input type="date" value={taskForm.dueDate} onChange={(e) => setTaskForm({ ...taskForm, dueDate: e.target.value })} required />
+                </div>
+                <div className="col-md-6 modal-form-group">
+                  <label>Priority</label>
+                  <select value={taskForm.priority} onChange={(e) => setTaskForm({ ...taskForm, priority: e.target.value })}>
+                    <option value="Low">Low</option>
+                    <option value="Medium">Medium</option>
+                    <option value="High">High</option>
+                  </select>
+                </div>
+                <div className="col-md-6 modal-form-group">
+                  <label>Status</label>
+                  <select value={taskForm.status} onChange={(e) => setTaskForm({ ...taskForm, status: e.target.value })}>
+                    <option value="Pending">Pending</option>
+                    <option value="In Progress">In Progress</option>
+                    <option value="Completed">Completed</option>
+                  </select>
+                </div>
+              </div>
+              <div className="d-flex justify-content-end gap-2 mt-4 pt-3 border-top">
+                <button type="button" className="btn-profile-secondary" onClick={() => setShowAddModal(false)}>Cancel</button>
+                <button type="submit" className="btn-profile-primary">{selectedTask ? "Save Changes" : "Create Task"}</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+// ----------------------------------------------------
 // PLACEHOLDER PAGE COMPONENT
 // ----------------------------------------------------
 const PlaceholderPage = ({ icon, title, description }) => (
@@ -822,6 +1130,26 @@ const AdminDashboard = () => {
   };
 
   const handleLogout = () => { window.location.href = "/"; };
+
+  const [companySettings, setCompanySettings] = useState(() => {
+    try {
+      const saved = localStorage.getItem("crm_admin_settings_v1");
+      return saved ? JSON.parse(saved) : { companyName: "CRM Platform", companyLogo: "" };
+    } catch (e) {
+      return { companyName: "CRM Platform", companyLogo: "" };
+    }
+  });
+
+  useEffect(() => {
+    const onSettingsUpdate = () => {
+      try {
+        const saved = localStorage.getItem("crm_admin_settings_v1");
+        setCompanySettings(saved ? JSON.parse(saved) : { companyName: "CRM Platform", companyLogo: "" });
+      } catch(e) {}
+    };
+    window.addEventListener("crm_settings_updated", onSettingsUpdate);
+    return () => window.removeEventListener("crm_settings_updated", onSettingsUpdate);
+  }, []);
 
   const todayStr = new Date().toLocaleDateString("en-IN", {
     weekday: "long", day: "numeric", month: "long", year: "numeric",
@@ -967,8 +1295,13 @@ body { margin: 0; background-color: var(--crm-bg); color: var(--crm-dark); font-
               <i className={`bi ${mobileSidebarActive ? "bi-x-lg" : "bi-list"} d-inline-block d-md-none`} style={{ fontSize: "22px", lineHeight: 1 }}></i>
             </button>
             <span style={{ fontSize: "28px", fontWeight: "700", display: "flex", alignItems: "center", lineHeight: 1, letterSpacing: "-0.02em" }}>
-              <span style={{ color: "#2563eb" }}>CRM</span>
-              <span style={{ color: "var(--crm-dark)", marginLeft: "4px" }}>Platform</span>
+              {companySettings?.companyLogo && (
+                <img src={companySettings.companyLogo} alt="Logo" style={{ width: "32px", height: "32px", objectFit: "contain", marginRight: "8px", borderRadius: "4px" }} />
+              )}
+              <span style={{ color: "#2563eb" }}>{companySettings?.companyName ? companySettings.companyName.split(" ")[0] : "CRM"}</span>
+              <span style={{ color: "var(--crm-dark)", marginLeft: "4px" }}>
+                {companySettings?.companyName ? companySettings.companyName.substring(companySettings.companyName.split(" ")[0].length).trim() : "Platform"}
+              </span>
             </span>
           </div>
 
@@ -1110,19 +1443,19 @@ body { margin: 0; background-color: var(--crm-bg); color: var(--crm-dark); font-
           {activeMenu === "news" && <AdminNewsPage adminName={adminDisplayName} />}
 
           {/* SETTINGS TAB */}
-          {activeMenu === "settings" && <SettingsPage profile={profile} onSaveSettings={handleSaveSettings} />}
+          {activeMenu === "settings" && <AdminSettingsPage />}
 
           {/* TASKS TAB */}
-          {activeMenu === "tasks" && <PlaceholderPage icon="bi-check2-square" title="Tasks" description="Manage admin tasks and assignments. No tasks have been created yet." />}
+          {activeMenu === "tasks" && <AdminTasksPage adminName={adminDisplayName} />}
 
           {/* CALENDAR TAB */}
-          {activeMenu === "calendar" && <PlaceholderPage icon="bi-calendar-event" title="Calendar" description="Manage meetings, reviews, and events. No events have been scheduled yet." />}
+          {activeMenu === "calendar" && <AdminCalendarPage adminName={adminDisplayName} />}
 
           {/* DOCUMENTS TAB */}
-          {activeMenu === "documents" && <PlaceholderPage icon="bi-file-earmark-text" title="Documents" description="Access and manage company documents and files. No documents have been uploaded yet." />}
+          {activeMenu === "documents" && <AdminDocumentsPage adminName={adminDisplayName} />}
 
           {/* NOTIFICATIONS TAB */}
-          {activeMenu === "notifications" && <PlaceholderPage icon="bi-bell" title="Notifications" description="View system alerts and admin notifications. No notifications at this time." />}
+          {activeMenu === "notifications" && <AdminNotificationsPage />}
 
           {/* FALLBACK */}
           {!["dashboard","me","news","settings","tasks","calendar","documents","notifications"].includes(activeMenu) && (

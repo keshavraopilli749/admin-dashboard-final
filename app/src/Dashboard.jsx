@@ -4234,6 +4234,26 @@ const Dashboard = () => {
     return defaultProfileData;
   });
 
+  const [companySettings, setCompanySettings] = useState(() => {
+    try {
+      const saved = localStorage.getItem("crm_admin_settings_v1");
+      return saved ? JSON.parse(saved) : { companyName: "CRM Platform", companyLogo: "" };
+    } catch (e) {
+      return { companyName: "CRM Platform", companyLogo: "" };
+    }
+  });
+
+  useEffect(() => {
+    const onSettingsUpdate = () => {
+      try {
+        const saved = localStorage.getItem("crm_admin_settings_v1");
+        setCompanySettings(saved ? JSON.parse(saved) : { companyName: "CRM Platform", companyLogo: "" });
+      } catch(e) {}
+    };
+    window.addEventListener("crm_settings_updated", onSettingsUpdate);
+    return () => window.removeEventListener("crm_settings_updated", onSettingsUpdate);
+  }, []);
+
   // ── Employee Workspace Dashboard State (backend-ready, all default to 0) ──
   // TODO: Replace each null with an API call (e.g. useEffect → fetch/axios)
   const [employeeStats, setEmployeeStats] = useState(null);
@@ -4248,6 +4268,7 @@ const Dashboard = () => {
   const [attendance, setAttendance] = useState(null);
   // Shape: { monthlyPercent: 0 }
 
+
   const [leaveData, setLeaveData] = useState(null);
   // Shape: { teamOnLeave: [], requests: [] }
 
@@ -4260,34 +4281,46 @@ const Dashboard = () => {
   // Single Source of Truth Events State (synchronized via LocalStorage)
   const [events, setEvents] = useState(() => {
     try {
-      const saved = localStorage.getItem("crm_events_v2");
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed)) {
-          return parsed;
-        }
-      }
+      const saved = localStorage.getItem("crm_admin_events_v1");
+      return saved ? JSON.parse(saved) : [];
     } catch (e) {
-      console.error("Error reading crm_events_v2", e);
+      return [];
     }
-    return initialEvents;
   });
 
-  // Today's tasks checklist state
+  React.useEffect(() => {
+    const onEventsUpdate = () => {
+      try {
+        const saved = localStorage.getItem("crm_admin_events_v1");
+        setEvents(saved ? JSON.parse(saved) : []);
+      } catch(e) {}
+    };
+    window.addEventListener("crm_events_updated", onEventsUpdate);
+    return () => window.removeEventListener("crm_events_updated", onEventsUpdate);
+  }, []);
+
+  // Today's tasks checklist state (Reads from Admin Tasks)
   const [tasks, setTasks] = useState(() => {
     try {
-      const saved = localStorage.getItem("crm_tasks_v2");
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed)) {
-          return parsed;
-        }
-      }
+      const saved = localStorage.getItem("crm_admin_tasks_v1");
+      return saved ? JSON.parse(saved) : [];
     } catch (e) {
-      console.error("Error reading crm_tasks_v2", e);
+      console.error("Error reading crm_admin_tasks_v1", e);
+      return [];
     }
-    return initialTasks;
   });
+
+  React.useEffect(() => {
+    const onTasksUpdate = () => {
+      try {
+        const saved = localStorage.getItem("crm_admin_tasks_v1");
+        setTasks(saved ? JSON.parse(saved) : []);
+      } catch(e) {}
+    };
+    window.addEventListener("crm_tasks_updated", onTasksUpdate);
+    return () => window.removeEventListener("crm_tasks_updated", onTasksUpdate);
+  }, []);
+
   const [aiExpanded, setAiExpanded] = useState(false);
 
   const handleSaveProfile = (updatedProfile) => {
@@ -4313,12 +4346,11 @@ const Dashboard = () => {
     );
   };
 
-  // Dark mode removed — light theme only
-
   const handleAddEvent = (newEvent) => {
     const updatedEvents = [...(events || []), newEvent];
     setEvents(updatedEvents);
-    localStorage.setItem("crm_events_v2", JSON.stringify(updatedEvents));
+    localStorage.setItem("crm_admin_events_v1", JSON.stringify(updatedEvents));
+    window.dispatchEvent(new Event("crm_events_updated"));
     triggerNotification(
       "Calendar Event Created",
       `Event "${newEvent.title}" has been scheduled for ${newEvent.date} at ${newEvent.startTime}.`,
@@ -4330,19 +4362,23 @@ const Dashboard = () => {
   const handleUpdateEvent = (updatedEvent) => {
     const updatedEvents = (events || []).map(ev => ev.id === updatedEvent.id ? updatedEvent : ev);
     setEvents(updatedEvents);
-    localStorage.setItem("crm_events_v2", JSON.stringify(updatedEvents));
+    localStorage.setItem("crm_admin_events_v1", JSON.stringify(updatedEvents));
+    window.dispatchEvent(new Event("crm_events_updated"));
   };
 
   const handleDeleteEvent = (eventId) => {
     const updatedEvents = (events || []).filter(ev => ev.id !== eventId);
     setEvents(updatedEvents);
-    localStorage.setItem("crm_events_v2", JSON.stringify(updatedEvents));
+    localStorage.setItem("crm_admin_events_v1", JSON.stringify(updatedEvents));
+    window.dispatchEvent(new Event("crm_events_updated"));
   };
 
+  // Employee task actions (they still write back so Admin sees status changes)
   const handleAddTask = (newTask) => {
     const updated = [...(tasks || []), newTask];
     setTasks(updated);
-    localStorage.setItem("crm_tasks_v2", JSON.stringify(updated));
+    localStorage.setItem("crm_admin_tasks_v1", JSON.stringify(updated));
+    window.dispatchEvent(new Event("crm_tasks_updated"));
     triggerNotification(
       "Task Assigned",
       `Task "${newTask.title}" has been assigned to ${newTask.assignedTo || "yourself"}.`,
@@ -4354,13 +4390,15 @@ const Dashboard = () => {
   const handleUpdateTask = (updatedTask) => {
     const updated = (tasks || []).map(t => t.id === updatedTask.id ? updatedTask : t);
     setTasks(updated);
-    localStorage.setItem("crm_tasks_v2", JSON.stringify(updated));
+    localStorage.setItem("crm_admin_tasks_v1", JSON.stringify(updated));
+    window.dispatchEvent(new Event("crm_tasks_updated"));
   };
 
   const handleDeleteTask = (taskId) => {
     const updated = (tasks || []).filter(t => t.id !== taskId);
     setTasks(updated);
-    localStorage.setItem("crm_tasks_v2", JSON.stringify(updated));
+    localStorage.setItem("crm_admin_tasks_v1", JSON.stringify(updated));
+    window.dispatchEvent(new Event("crm_tasks_updated"));
   };
 
   // Single Source of Truth Team Members State (starts empty by default for production CRM style)
@@ -4406,26 +4444,31 @@ const Dashboard = () => {
   // Single Source of Truth Notifications State (starts empty by default for production CRM style)
   const [notifications, setNotifications] = useState(() => {
     try {
-      const saved = localStorage.getItem("crm_notifications_v2");
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed)) {
-          return parsed;
-        }
-      }
+      const saved = localStorage.getItem("crm_admin_notifications_v1");
+      return saved ? JSON.parse(saved) : [];
     } catch (e) {
-      console.error("Error reading crm_notifications_v2", e);
+      return [];
     }
-    return [];
   });
 
+  useEffect(() => {
+    const onNotifsUpdate = () => {
+      try {
+        const saved = localStorage.getItem("crm_admin_notifications_v1");
+        setNotifications(saved ? JSON.parse(saved) : []);
+      } catch(e) {}
+    };
+    window.addEventListener("crm_notifications_updated", onNotifsUpdate);
+    return () => window.removeEventListener("crm_notifications_updated", onNotifsUpdate);
+  }, []);
   const triggerNotification = (title, desc, priority = "Medium", type = "System Update") => {
     const newNotif = {
       id: Date.now().toString(),
       title,
       description: desc,
       time: "Just now",
-      date: "2026-07-14",
+      date: new Date().toISOString().split("T")[0],
+      status: "Active",
       unread: true,
       archived: false,
       priority,
@@ -4433,7 +4476,8 @@ const Dashboard = () => {
     };
     setNotifications(prev => {
       const updated = [newNotif, ...(prev || [])];
-      localStorage.setItem("crm_notifications_v2", JSON.stringify(updated));
+      localStorage.setItem("crm_admin_notifications_v1", JSON.stringify(updated));
+      window.dispatchEvent(new Event("crm_notifications_updated"));
       return updated;
     });
   };
@@ -4441,80 +4485,77 @@ const Dashboard = () => {
   const handleMarkAllNotifsRead = () => {
     const updated = (notifications || []).map(n => ({ ...n, unread: false }));
     setNotifications(updated);
-    localStorage.setItem("crm_notifications_v2", JSON.stringify(updated));
+    localStorage.setItem("crm_admin_notifications_v1", JSON.stringify(updated));
+    window.dispatchEvent(new Event("crm_notifications_updated"));
   };
 
   const handleUpdateNotification = (updatedNotif) => {
     const updated = (notifications || []).map(n => n.id === updatedNotif.id ? updatedNotif : n);
     setNotifications(updated);
-    localStorage.setItem("crm_notifications_v2", JSON.stringify(updated));
+    localStorage.setItem("crm_admin_notifications_v1", JSON.stringify(updated));
+    window.dispatchEvent(new Event("crm_notifications_updated"));
   };
 
   const handleDeleteNotification = (notifId) => {
     const updated = (notifications || []).filter(n => n.id !== notifId);
     setNotifications(updated);
-    localStorage.setItem("crm_notifications_v2", JSON.stringify(updated));
+    localStorage.setItem("crm_admin_notifications_v1", JSON.stringify(updated));
+    window.dispatchEvent(new Event("crm_notifications_updated"));
   };
 
   // Single Source of Truth Documents State (starts empty by default for production CRM style)
   const [documents, setDocuments] = useState(() => {
     try {
-      const saved = localStorage.getItem("crm_documents_v2");
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed)) {
-          return parsed;
-        }
-      }
+      const saved = localStorage.getItem("crm_admin_documents_v1");
+      return saved ? JSON.parse(saved) : [];
     } catch (e) {
-      console.error("Error reading crm_documents_v2", e);
+      return [];
     }
-    return [];
   });
 
+  React.useEffect(() => {
+    const onDocsUpdate = () => {
+      try {
+        const saved = localStorage.getItem("crm_admin_documents_v1");
+        setDocuments(saved ? JSON.parse(saved) : []);
+      } catch(e) {}
+    };
+    window.addEventListener("crm_documents_updated", onDocsUpdate);
+    return () => window.removeEventListener("crm_documents_updated", onDocsUpdate);
+  }, []);
+
   const handleUploadDocument = (newDoc) => {
-    const updated = [newDoc, ...(documents || [])];
+    const updated = [...(documents || []), newDoc];
     setDocuments(updated);
-    localStorage.setItem("crm_documents_v2", JSON.stringify(updated));
+    localStorage.setItem("crm_admin_documents_v1", JSON.stringify(updated));
+    window.dispatchEvent(new Event("crm_documents_updated"));
     triggerNotification(
       "Document Uploaded",
-      `Document "${newDoc.name}" (${newDoc.size}) uploaded successfully to ${newDoc.department} department.`,
-      "Medium",
-      "System Update"
+      `"${newDoc.name}" was successfully added to ${newDoc.department}.`,
+      "Low",
+      "Document System"
     );
   };
 
   const handleCreateFolder = (newFolder) => {
-    const updated = [newFolder, ...(documents || [])];
+    const updated = [...(documents || []), newFolder];
     setDocuments(updated);
-    localStorage.setItem("crm_documents_v2", JSON.stringify(updated));
-    triggerNotification(
-      "Folder Created",
-      `Folder "${newFolder.name}" created successfully inside ${newFolder.department} department directory.`,
-      "Low",
-      "System Update"
-    );
+    localStorage.setItem("crm_admin_documents_v1", JSON.stringify(updated));
+    window.dispatchEvent(new Event("crm_documents_updated"));
   };
 
   const handleDeleteDocument = (docId) => {
-    const targetDoc = (documents || []).find(d => d.id === docId);
     const updated = (documents || []).filter(d => d.id !== docId);
     setDocuments(updated);
-    localStorage.setItem("crm_documents_v2", JSON.stringify(updated));
-    if (targetDoc) {
-      triggerNotification(
-        "Document Deleted",
-        `Document "${targetDoc.name}" has been deleted from the company repository.`,
-        "Low",
-        "System Update"
-      );
-    }
+    localStorage.setItem("crm_admin_documents_v1", JSON.stringify(updated));
+    window.dispatchEvent(new Event("crm_documents_updated"));
   };
 
   const handleUpdateDocument = (updatedDoc) => {
     const updated = (documents || []).map(d => d.id === updatedDoc.id ? updatedDoc : d);
     setDocuments(updated);
-    localStorage.setItem("crm_documents_v2", JSON.stringify(updated));
+    localStorage.setItem("crm_admin_documents_v1", JSON.stringify(updated));
+    window.dispatchEvent(new Event("crm_documents_updated"));
   };
 
   const handleLogout = () => {
@@ -6094,8 +6135,13 @@ body {
               <i className={`bi ${mobileSidebarActive ? "bi-x-lg" : "bi-list"} d-inline-block d-md-none`} style={{ fontSize: "22px", lineHeight: 1 }}></i>
             </button>
             <span style={{ fontSize: "28px", fontWeight: "700", display: "flex", alignItems: "center", lineHeight: 1, letterSpacing: "-0.02em" }}>
-              <span style={{ color: "#2563eb" }}>CRM</span>
-              <span style={{ color: "var(--crm-dark)", marginLeft: "4px" }}>Platform</span>
+              {companySettings?.companyLogo && (
+                <img src={companySettings.companyLogo} alt="Logo" style={{ width: "32px", height: "32px", objectFit: "contain", marginRight: "8px", borderRadius: "4px" }} />
+              )}
+              <span style={{ color: "#2563eb" }}>{companySettings?.companyName ? companySettings.companyName.split(" ")[0] : "CRM"}</span>
+              <span style={{ color: "var(--crm-dark)", marginLeft: "4px" }}>
+                {companySettings?.companyName ? companySettings.companyName.substring(companySettings.companyName.split(" ")[0].length).trim() : "Platform"}
+              </span>
             </span>
           </div>
 
